@@ -49,6 +49,6 @@
   },
   {
     "folder": "statistics-quantiles-percentile-method-design",
-    "summary": "statistics.quantiles 기본값 exclusive가 작은 표본에서 p95를 최댓값 밖으로 외삽하는 지점과 inclusive(항상 범위 안, 보간값), nearest-rank(항상 실제 관측값, ceil(p/100*n)번째), 표본 하한 검증(InsufficientSamples) 설계를 비교한다. exclusive·inclusive·nearest-rank 3가지 방식과 checked_percentile 래퍼 설계를 다루며, 테스트 49개로 조용한 실패(p95가 최댓값 초과), 수렴, 성능(백분위마다 호출 vs 재사용, 약 4배 차이), 순서 무관, 뮤테이션 없음, p 범위·빈 입력·None 거절, 원소 1개 버전 차이(3.12 StatisticsError, 3.13+ 반복 값), median이 데이터에 없는 값 반환을 고정한다."
+    "summary": "statistics.quantiles 기본값 exclusive가 작은 표본에서 p95를 최댓값 밖으로 외삽하는 지점과 inclusive(항상 범위 안, 보간값), nearest-rank(항상 실제 관측값, ceil(p/100*n)번째), 표본 하한 검증(InsufficientSamples) 설계를 비교한다. exclusive·inclusive·nearest-rank 3가지 방식과 checked_percentile 래퍼 설계를 다루며, 테스트 60개로 조용한 실패(p95가 최댓값 초과), 수렴, 성능(백분위마다 호출이 재사용보다 느림), 순서 무관, 뮤테이션 없음, p 타입 검증(exclusive/inclusive는 bool 아닌 int, nearest-rank는 bool 아닌 int/float), p 범위·빈 입력·None 거절, 데이터 규칙(음수 허용, bool은 int로 취급), 원소 1개 버전 차이(3.12 StatisticsError, 3.13+ 반복 값), median이 데이터에 없는 값 반환을 고정한다."
   }
 ]

@@ -16,13 +16,13 @@ python3 src/percentile_probe.py
 python3 -W error -m unittest discover -s tests -v
 ```
 
-CPython 3.12.3에서 테스트 49개가 모두 통과했다.
+CPython 3.12.3에서 테스트 60개가 모두 통과했다.
 
 ## 파일
 
-- `src/latency_percentiles.py`: `percentile_exclusive(data, p)`, `percentile_inclusive(data, p)`, `percentile_nearest_rank(data, p)`, `checked_percentile(data, p, *, min_samples=20, method="nearest-rank")`, `percentiles_once(data, ps, method="nearest-rank")` 함수와 `InsufficientSamples` 예외
+- `src/latency_percentiles.py`: `percentile_exclusive(data, p)`, `percentile_inclusive(data, p)`, `percentile_nearest_rank(data, p)`, `checked_percentile(data, p, *, min_samples=20, method="nearest-rank")`, `percentiles_once(data, ps, method="nearest-rank")` 함수와 `InsufficientSamples` 예외. p 타입 검증(exclusive/inclusive는 bool 아닌 int, nearest-rank는 bool 아닌 int/float), 데이터 규칙(음수 허용, bool은 int로 취급, None/문자열 거절).
 - `src/percentile_probe.py`: `compare_methods()`, `measure_recompute_cost(repeat=...)`, `demo_checked_percentile()` 함수와 데모
-- `tests/test_statistics_quantiles_percentile.py`: 정상(범위 안, 실제 원소, 큰 표본 수렴, 순서 무관, 뮤테이션 없음), 실패(exclusive가 범위 밖, median이 데이터에 없음), 방어(표본 부족, p 범위 밖, 빈 입력, None/문자열 거절), 경계(원소 1개, 모든 값 동일, p=100, bool 처리, n=1 결과 빈 리스트, int 입력 float 결과), 성능 방향 테스트
+- `tests/test_statistics_quantiles_percentile.py`: 정상(범위 안, 실제 원소, 큰 표본 수렴, 순서 무관, 뮤테이션 없음), 실패(exclusive가 범위 밖, median이 데이터에 없음), 방어(표본 부족, p 타입 검증, p 범위 밖, 빈 입력, None/문자열 거절), 경계(원소 1개, 모든 값 동일, p=100, bool 데이터 int 취급, 음수 허용, n=1 결과 빈 리스트, int 입력 float 결과), 성능 방향 테스트 (60개)
 
 ## 시나리오별 기대 결과
 
@@ -69,17 +69,11 @@ CPython 3.12.3에서 테스트 49개가 모두 통과했다.
 
 ### 3. 성능 비교
 
-데이터 20000개, 백분위 [50, 90, 95, 99] 4개, 20회 반복 (CPython 3.12.3):
+데이터 20000개, 백분위 [50, 90, 95, 99] 4개, 20회 반복:
 
-| 방법 | 시간 | 비율 |
-|---|---|---|
-| 백분위마다 quantiles 호출 (exclusive) | 0.1628초 | 4.25배 |
-| 한 번 quantiles 호출 재사용 (exclusive) | 0.0383초 | 1.00배 |
-| 한 번 정렬 + nearest-rank | 0.0385초 | 1.00배 |
-
-- 백분위마다 `quantiles()`를 다시 부르면 한 번 호출 재사용보다 약 4배 느리다.
+- 백분위마다 `quantiles()` 호출이 한 번 호출 재사용보다 느리다.
 - 한 번 정렬 후 nearest-rank 여러 개는 한 번 `quantiles()` 호출과 비슷하다.
-- 절대 시간과 비율은 실행마다 다를 수 있다.
+- 데모(`python3 src/percentile_probe.py`)가 실행마다 실제 시간을 출력한다.
 
 ### 4. 표본 하한 검증 설계
 
@@ -90,8 +84,9 @@ CPython 3.12.3에서 테스트 49개가 모두 통과했다.
 - 대시보드에서 표본이 부족할 때 판정을 보류할 수 있다.
 
 ```python
-large = [random.Random(20261202).randint(5, 500) for _ in range(100)]
-small = [random.Random(20261202).randint(5, 500) for _ in range(10)]
+rng = random.Random(20261202)
+large = [rng.randint(5, 500) for _ in range(100)]
+small = [rng.randint(5, 500) for _ in range(10)]
 
 checked_percentile(large, 95, min_samples=20)  # 448 (정상)
 checked_percentile(small, 95, min_samples=20)  # InsufficientSamples: 표본 부족: 최소 20개 필요, 실제 10개
@@ -138,13 +133,15 @@ statistics.median_high([1, 2])  # 2
 
 ### 경계 조건
 
-- **빈 리스트:** Python 3.12는 `StatisticsError: must have at least two data points`, 3.13+는 `must have at least one data point`.
-- **원소 1개:** Python 3.12는 `StatisticsError`, 3.13+는 같은 값을 반복한 목록(`[5, 5, 5]`).
+- **빈 리스트:** Python 3.12는 `StatisticsError: must have at least two data points`, 3.13+는 `must have at least one data point`. 버전 분기 테스트로 고정했다.
+- **원소 1개:** Python 3.12는 `StatisticsError`, 3.13+는 같은 값을 반복한 목록(`[5, 5, 5]`). 버전 분기 테스트로 고정했다.
 - **모든 값 동일:** `[10] * 100`의 p50은 모두 10.0 또는 10.
+- **p 타입 검증:** exclusive/inclusive는 bool이 아닌 int만 허용(bool은 `TypeError`, float는 `TypeError`). nearest-rank는 bool이 아닌 int/float 허용(bool은 `TypeError`, 문자열은 `TypeError`).
 - **p=100:** nearest-rank는 최댓값을 돌려준다. exclusive와 inclusive는 p=100을 거절한다.
 - **int 입력, float 결과:** `quantiles([1, 2, 3, 4], n=4)`는 `[1.5, 2.5, 3.5]` (float).
-- **None, 문자열:** `TypeError`를 낸다.
-- **bool:** `True`는 1, `False`는 0으로 취급된다(int의 하위 클래스).
+- **데이터 None, 문자열:** `TypeError`를 낸다.
+- **데이터 bool:** `True`는 1, `False`는 0으로 취급된다(int의 하위 클래스).
+- **음수 지연 시간:** 거절하지 않는다. 음수도 그대로 계산된다.
 - **n=1:** `quantiles([1, 2, 3], n=1)`은 빈 리스트 `[]`.
 
 ## 정리
@@ -153,9 +150,10 @@ statistics.median_high([1, 2])  # 2
 2. **inclusive는 항상 [최솟값, 최댓값] 범위 안이다.** 보간값이라 실제 관측값이 아닐 수 있다. 큰 표본에서 exclusive와 수렴한다.
 3. **nearest-rank는 항상 실제 관측값을 돌려준다.** `ceil(p/100 * n)`번째 원소다. 계단형이라 작은 변화에 둔감하지만, 실제로 일어난 값이므로 경보나 SLO 판정에 쓸 수 있다.
 4. **checked_percentile은 표본 하한을 검사한다.** 표본이 부족하면 `InsufficientSamples` 예외를 내고 판정을 보류한다. 최소 표본 개수는 `min_samples` 인자로 설정한다.
-5. **백분위마다 quantiles를 다시 부르면 느리다.** 한 번 호출 재사용이나 한 번 정렬 후 nearest-rank 여러 개가 약 4배 빠르다.
+5. **백분위마다 quantiles를 다시 부르면 느리다.** 한 번 호출 재사용이나 한 번 정렬 후 nearest-rank 여러 개가 빠르다.
 6. **입력 순서와 무관하다.** 정렬, 역순, 섞임 모두 같은 결과를 돌려준다.
 7. **원본 리스트를 변경하지 않는다.** 내부에서 정렬하더라도 복사본을 쓴다.
-8. **빈 입력, None, 문자열을 거절한다.** `ValueError` 또는 `TypeError`를 낸다.
+8. **p 타입을 검사한다.** exclusive/inclusive는 bool이 아닌 int만 허용(bool이나 float는 `TypeError`). nearest-rank는 bool이 아닌 int/float 허용(bool이나 문자열은 `TypeError`).
 9. **p 범위를 검사한다.** exclusive와 inclusive는 1~99, nearest-rank는 0 초과 100 이하.
-10. **버전별 차이가 있다.** Python 3.12는 원소 1개에 `StatisticsError`, 3.13+는 같은 값을 반복한 목록을 돌려준다.
+10. **데이터 규칙:** bool은 int로 취급(True=1, False=0), 음수 지연 시간도 거절하지 않는다, None이나 문자열은 `TypeError`를 낸다.
+11. **버전별 차이가 있다.** Python 3.12는 원소 1개에 `StatisticsError`, 3.13+는 같은 값을 반복한 목록을 돌려준다. 버전 분기 테스트로 고정했으며 이 문서는 3.12.3에서 작성했다.

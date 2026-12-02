@@ -266,9 +266,60 @@ class PercentileTypeTest(unittest.TestCase):
         with self.assertRaises(TypeError):
             percentile_exclusive([1, 2, "3", 4], 50)
 
-    def test_bool_treated_as_int(self):
+    def test_bool_data_treated_as_int(self):
         result = percentile_nearest_rank([True, False, True, True], 50)
-        self.assertIn(result, [True, False, 1, 0])
+        self.assertEqual(result, True)
+        result2 = percentile_nearest_rank([False, False, True, True], 50)
+        self.assertEqual(result2, False)
+
+    def test_negative_latency_allowed(self):
+        result = percentile_nearest_rank([-10, -5, 0, 5, 10], 50)
+        self.assertEqual(result, 0)
+
+
+class PercentilePTypeTest(unittest.TestCase):
+    """p 타입 검증을 확인한다."""
+
+    def test_exclusive_rejects_bool_p(self):
+        with self.assertRaisesRegex(TypeError, r"bool이 아닌 int"):
+            percentile_exclusive([1, 2, 3, 4, 5], True)
+
+    def test_exclusive_rejects_float_p(self):
+        with self.assertRaisesRegex(TypeError, r"bool이 아닌 int"):
+            percentile_exclusive([1, 2, 3, 4, 5], 95.0)
+
+    def test_inclusive_rejects_bool_p(self):
+        with self.assertRaisesRegex(TypeError, r"bool이 아닌 int"):
+            percentile_inclusive([1, 2, 3, 4, 5], True)
+
+    def test_inclusive_rejects_float_p(self):
+        with self.assertRaisesRegex(TypeError, r"bool이 아닌 int"):
+            percentile_inclusive([1, 2, 3, 4, 5], 95.0)
+
+    def test_nearest_rank_rejects_bool_p(self):
+        with self.assertRaisesRegex(TypeError, r"bool이 될 수 없다"):
+            percentile_nearest_rank([1, 2, 3, 4, 5], True)
+
+    def test_nearest_rank_accepts_float_p(self):
+        result = percentile_nearest_rank([1, 2, 3, 4, 5], 50.0)
+        self.assertEqual(result, 3)
+
+    def test_nearest_rank_rejects_string_p(self):
+        with self.assertRaisesRegex(TypeError, r"숫자여야 한다"):
+            percentile_nearest_rank([1, 2, 3, 4, 5], "50")
+
+    def test_percentiles_once_exclusive_rejects_bool_p(self):
+        with self.assertRaisesRegex(TypeError, r"bool이 아닌 int"):
+            percentiles_once([1, 2, 3, 4, 5], [50, True], method="exclusive")
+
+    def test_percentiles_once_nearest_rank_rejects_bool_p(self):
+        with self.assertRaisesRegex(TypeError, r"bool이 될 수 없다"):
+            percentiles_once([1, 2, 3, 4, 5], [50, True], method="nearest-rank")
+
+    def test_checked_percentile_exclusive_rejects_bool_p(self):
+        data = list(range(100))
+        with self.assertRaisesRegex(TypeError, r"bool이 아닌 int"):
+            checked_percentile(data, True, min_samples=20, method="exclusive")
 
 
 class PercentileQuantilesEdgeCaseTest(unittest.TestCase):
@@ -286,7 +337,7 @@ class CheckedPercentileTest(unittest.TestCase):
         rng = random.Random(20261202)
         data = [rng.randint(5, 500) for _ in range(100)]
         result = checked_percentile(data, 95, min_samples=20)
-        self.assertIsInstance(result, (int, float))
+        self.assertEqual(result, 448)
 
     def test_insufficient_samples(self):
         data = [1, 2, 3, 4, 5]
@@ -296,7 +347,7 @@ class CheckedPercentileTest(unittest.TestCase):
     def test_exact_min_samples(self):
         data = list(range(20))
         result = checked_percentile(data, 50, min_samples=20)
-        self.assertIsInstance(result, (int, float))
+        self.assertEqual(result, 9)
 
     def test_one_below_min_samples(self):
         data = list(range(19))
@@ -311,12 +362,12 @@ class CheckedPercentileTest(unittest.TestCase):
     def test_method_exclusive(self):
         data = list(range(100))
         result = checked_percentile(data, 50, min_samples=20, method="exclusive")
-        self.assertIsInstance(result, float)
+        self.assertEqual(result, 49.5)
 
     def test_method_inclusive(self):
         data = list(range(100))
         result = checked_percentile(data, 50, min_samples=20, method="inclusive")
-        self.assertIsInstance(result, float)
+        self.assertEqual(result, 49.5)
 
 
 class PercentilesOnceTest(unittest.TestCase):

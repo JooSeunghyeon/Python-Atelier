@@ -56,15 +56,15 @@ def compare_methods():
         for p in ps:
             try:
                 exc = percentile_exclusive(data, p) if 1 <= p <= 99 else None
-            except Exception:
+            except (ValueError, TypeError):
                 exc = None
             try:
                 inc = percentile_inclusive(data, p) if 1 <= p <= 99 else None
-            except Exception:
+            except (ValueError, TypeError):
                 inc = None
             try:
                 nr = percentile_nearest_rank(data, p)
-            except Exception:
+            except (ValueError, TypeError):
                 nr = None
             out_of_range_exc = (exc is not None and (exc < data_min or exc > data_max))
             out_of_range_inc = (inc is not None and (inc < data_min or inc > data_max))

@@ -1,5 +1,6 @@
 """큐 종료 전략을 비교하고 표로 출력한다."""
 
+import platform
 import sys
 from typing import Any, Callable, Dict, List
 
@@ -10,6 +11,13 @@ from work_queue_shutdown import (
     run_with_finally_task_done,
     run_with_shutdown,
 )
+
+
+def _fail_on_three(item: Any) -> Any:
+    """항목 3에서만 ValueError("fail")을 던지는 처리 함수."""
+    if item == 3:
+        raise ValueError("fail")
+    return item
 
 
 def compare_strategies() -> List[Dict[str, Any]]:
@@ -33,7 +41,7 @@ def compare_strategies() -> List[Dict[str, Any]]:
     """
     scenarios = [
         ("정상", 3, [1, 2, 3, 4, 5, 6], lambda x: x),
-        ("예외 1건", 3, [1, 2, 3, 4, 5, 6], lambda x: x if x != 3 else (_ for _ in ()).throw(ValueError("fail"))),
+        ("예외 1건", 3, [1, 2, 3, 4, 5, 6], _fail_on_three),
         ("빈 작업", 3, [], lambda x: x),
         ("소비자 1개", 1, [1, 2, 3, 4, 5, 6], lambda x: x),
     ]
@@ -92,7 +100,7 @@ def print_comparison_table(results: List[Dict[str, Any]]) -> None:
 
 
 if __name__ == "__main__":
-    print(f"Python {sys.version}")
+    print(f"Python {platform.python_version()}")
     print()
     
     results = compare_strategies()

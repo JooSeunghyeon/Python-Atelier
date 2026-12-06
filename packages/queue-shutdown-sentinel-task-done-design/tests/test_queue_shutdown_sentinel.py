@@ -111,8 +111,10 @@ class TestShutdownBehavior(unittest.TestCase):
         q = queue.Queue()
         ShutDown = getattr(queue, "ShutDown")
         got_shutdown = threading.Event()
+        started = threading.Event()
         
         def consumer():
+            started.set()
             try:
                 q.get()
             except ShutDown:
@@ -120,8 +122,9 @@ class TestShutdownBehavior(unittest.TestCase):
         
         t = threading.Thread(target=consumer, daemon=True)
         t.start()
-        time.sleep(0.1)
+        self.assertTrue(started.wait(timeout=0.5))
         
+        # get() 진입 전이든 블록 중이든 빈 큐 + shutdown이면 ShutDown이 난다.
         q.shutdown()
         t.join(timeout=0.5)
         
@@ -298,6 +301,11 @@ class TestTaskDoneMissing(unittest.TestCase):
         
         self.assertFalse(join_done.is_set())
         self.assertEqual(q.unfinished_tasks, 1)
+        # 정리: 빠진 task_done을 채워 join 스레드를 끝낸다.
+        q.task_done()
+        join_thread.join(timeout=0.5)
+        self.assertTrue(join_done.is_set())
+        self.assertFalse(join_thread.is_alive())
 
 
 class TestTaskDoneExcess(unittest.TestCase):
@@ -319,6 +327,49 @@ class TestTaskDoneExcess(unittest.TestCase):
             q.task_done()
 
 
+class TestBoundedWait(unittest.TestCase):
+    """실행 함수가 wait 안에서 돌아오고 join 미완료를 실제로 보고하는지 고정한다."""
+    
+    def test_single_sentinel_returns_within_bound(self):
+        """소비자가 남아도 wait 근처에서 돌아온다(0.3초 + 여유 1초)."""
+        start = time.monotonic()
+        result = run_single_sentinel([1, 2, 3], 4, wait=0.3)
+        self.assertLess(time.monotonic() - start, 1.3)
+        self.assertEqual(result.alive_consumers, 3)
+    
+    def test_normal_design_does_not_wait_full_timeout(self):
+        """정상 설계는 wait 전체를 기다리지 않는다(wait 5초, 2초 안에 끝남)."""
+        start = time.monotonic()
+        result = run_per_consumer_sentinel([1, 2, 3], 2, wait=5.0)
+        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertTrue(result.join_completed)
+    
+    def test_base_exception_leaves_join_incomplete_within_bound(self):
+        """SystemExit은 수집하지 않는다: 소비자 1개가 끝나 남은 항목이 남고 join은 wait 안에 미완료로 보고된다."""
+        def handler(x):
+            if x == 2:
+                raise SystemExit("stop")
+            return x
+        
+        # 호출 자체를 daemon 스레드에서 돌려, 대기가 무한해지는 회귀도 2초 뒤 실패로 드러낸다.
+        box = {}
+        finished = threading.Event()
+        
+        def call():
+            box["result"] = run_with_finally_task_done([1, 2, 3, 4], 1, handler, wait=0.3)
+            finished.set()
+        
+        start = time.monotonic()
+        threading.Thread(target=call, daemon=True).start()
+        self.assertTrue(finished.wait(timeout=2.0), "run_with_finally_task_done이 2초 안에 돌아오지 않았다")
+        self.assertLess(time.monotonic() - start, 1.3)
+        result = box["result"]
+        self.assertFalse(result.join_completed)
+        self.assertEqual(result.processed_items, [1])
+        self.assertEqual(result.unfinished_tasks, 3)
+        self.assertEqual(result.alive_consumers, 0)
+
+
 class TestThreadCleanup(unittest.TestCase):
     """테스트 사이 스레드 누수가 없는지 확인한다."""
     
@@ -327,13 +378,16 @@ class TestThreadCleanup(unittest.TestCase):
         initial_count = threading.active_count()
         
         for _ in range(3):
+            run_single_sentinel([1, 2], 3, wait=0.2)
             run_per_consumer_sentinel([1, 2], 2, wait=0.2)
+            run_with_shutdown([1, 2], 2, wait=0.2)
             run_with_finally_task_done([1, 2], 2, lambda x: x, wait=0.2)
         
-        time.sleep(0.3)
-        final_count = threading.active_count()
-        
-        self.assertEqual(initial_count, final_count)
+        # 정리 단계가 끝난 스레드를 Event 없이 확인하므로 짧은 마감까지 다시 센다.
+        deadline = time.monotonic() + 1.0
+        while threading.active_count() != initial_count and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(threading.active_count(), initial_count)
 
 
 class TestCompareStrategiesExecutable(unittest.TestCase):

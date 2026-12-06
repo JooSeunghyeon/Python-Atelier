@@ -53,6 +53,6 @@
   },
   {
     "folder": "queue-shutdown-sentinel-task-done-design",
-    "summary": "queue.Queue 종료 신호와 task_done 설계를 비교한다. 단일 sentinel(None 1개, 소비자 N-1개 멈춤), 소비자별 sentinel(소비자 수만큼 None, 모두 종료), Queue.shutdown()(Python 3.13+, 3.12는 B로 대체하는 버전 분기), try/finally task_done 보장(handler 예외가 join을 막지 않고 실패 항목 수집) 4가지 설계를 다루며, 테스트 48개로 조용한 실패(단일 sentinel에서 살아 남은 소비자), task_done 누락·초과(join 미완료, ValueError), 버전 분기(3.13+ shutdown 동작, 3.12 대체 전략), 경계(빈 작업, 소비자 1개, 입력 검증), 테스트 무한 대기 방지(daemon=True, timeout, is_alive 판정)를 고정한다."
+    "summary": "queue.Queue 종료 신호와 task_done 설계를 비교한다. 단일 sentinel(None 1개, 소비자 N-1개 멈춤), 소비자별 sentinel(소비자 수만큼 None, 모두 종료), Queue.shutdown()(Python 3.13+, 3.12는 B로 대체하는 버전 분기), try/finally task_done 보장(handler 예외가 join을 막지 않고 실패 항목 수집) 4가지 설계를 다루며, 테스트 30개로 조용한 실패(단일 sentinel에서 살아 남은 소비자), task_done 누락·초과(join 미완료, ValueError), 버전 분기(3.13+ shutdown 동작, 3.12 대체 전략), 경계(빈 작업, 소비자 1개, 입력 검증), 테스트 무한 대기 방지(daemon=True, timeout, is_alive 판정)를 고정한다."
   }
 ]

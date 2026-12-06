@@ -16,13 +16,13 @@ python3 src/queue_shutdown_probe.py
 python3 -W error -m unittest discover -s tests -v
 ```
 
-CPython 3.12.3에서 테스트 48개가 모두 통과했다.
+CPython 3.12.16, 3.13.5, 3.14.10에서 테스트 30개가 경고 없이 통과했다. 3.12에서는 `Queue.shutdown()` 전용 테스트 4개를 건너뛴다.
 
 ## 파일
 
-- `src/work_queue_shutdown.py`: `run_single_sentinel(items, consumers, *, wait)`, `run_per_consumer_sentinel(items, consumers, *, wait)`, `run_with_shutdown(items, consumers, *, wait, immediate=False)` (3.12는 B로 대체하고 사용 전략을 결과에 표시), `run_with_finally_task_done(items, consumers, handler, *, wait)` (handler 예외를 (item, 예외 타입, 메시지)로 수집) 함수와 `QueueShutdownResult` 데이터 클래스
+- `src/work_queue_shutdown.py`: `run_single_sentinel(items, consumers, *, wait)`, `run_per_consumer_sentinel(items, consumers, *, wait)`, `run_with_shutdown(items, consumers, *, wait, immediate=False)` (3.12는 B로 대체하고 사용 전략을 결과에 표시), `run_with_finally_task_done(items, consumers, handler, *, wait)` (handler 예외를 (item, 예외 타입, 메시지)로 수집) 함수와 `QueueShutdownResult` 데이터 클래스. 네 함수 모두 `wait`초를 마감으로 삼아 `_join_within()`으로 `unfinished_tasks`가 0이 되기를 기다리고, 소비자도 같은 마감까지만 `join(timeout)`한 뒤, 남은 소비자를 sentinel이나 `shutdown(immediate=True)`로 깨워 정리한다.
 - `src/queue_shutdown_probe.py`: 같은 시나리오(정상, 처리 중 예외 1건, 빈 작업, 소비자 1개)를 A~D에 모두 돌려 표로 출력하는 `compare_strategies()`와 데모
-- `tests/test_queue_shutdown_sentinel.py`: 실패 고정(A에서 살아 남은 소비자, task_done 누락·초과), 정상(B·C·D에서 모든 소비자 종료, join 완료, unfinished_tasks 0, 처리 항목, 원본 불변), D에서 handler 예외 수집, 버전 분기(3.13+ shutdown 동작, 3.12 대체), 경계(빈 작업, 소비자 1개, consumers 0·wait 0 거절, None 포함 거절), 스레드 누수 확인
+- `tests/test_queue_shutdown_sentinel.py`: 실패 고정(A에서 살아 남은 소비자, task_done 누락·초과), 정상(B·C·D에서 모든 소비자 종료, join 완료, unfinished_tasks 0, 처리 항목, 원본 불변), D에서 handler 예외 수집, 버전 분기(3.13+ shutdown 동작, 3.12 대체), 경계(빈 작업, 소비자 1개, consumers 0·wait 0 거절, None 포함 거절), 실행 함수가 wait 안에서 돌아오는지와 join 미완료 보고(`SystemExit`으로 소비자가 끝난 경우), 스레드 누수 확인
 
 ## 시나리오별 기대 결과
 
@@ -150,7 +150,7 @@ q.task_done()  # ValueError: task_done() called too many times
 2. **Queue.shutdown() (C):** Python 3.13+에서 `shutdown()`을 쓰면 블록된 `get()`도 깨어난다. 3.12는 B로 대체한다.
 3. **try/finally task_done (D):** 항목마다 `task_done()`을 보장하고, 예외를 수집한다.
 4. **입력 검증:** `consumers < 1`, `wait <= 0`, `items에 None 포함`을 `ValueError`로 거절한다.
-5. **테스트 무한 대기 방지:** 모든 스레드는 `daemon=True`, `join(timeout=...)`, `Event.wait(timeout)`으로만 기다린다. "멈춤"은 timeout 뒤 `is_alive()` 또는 미완료로 단언한다.
+5. **무한 대기 방지:** `q.join()`에는 timeout이 없어서 task_done이 하나라도 빠지면 호출한 쪽이 영원히 멈춘다. 이 폴더의 함수는 `q.join()` 대신 Queue가 join에 쓰는 조건 변수 `all_tasks_done`을 마감 시각까지만 기다리는 `_join_within()`을 쓰고, 마감이 지나면 `join_completed=False`로 보고한다. 테스트의 스레드는 모두 `daemon=True`이고 `join(timeout=...)`, `Event.wait(timeout)`으로만 기다린다. "멈춤"은 timeout 뒤 `is_alive()` 또는 미완료로 단언한다.
 
 ### 경계 조건
 
@@ -164,7 +164,8 @@ q.task_done()  # ValueError: task_done() called too many times
 
 1. **timeout 기반 "멈춤" 판정:** 느린 CI에서 거짓 통과 또는 거짓 실패 가능성이 있다. 테스트는 0.2~0.5초 정도의 짧은 timeout을 쓴다.
 2. **immediate=True의 항목 유실:** `shutdown(immediate=True)`는 남은 항목을 버린다. 처리 중인 항목만 완료되고 나머지는 유실된다.
-3. **스레드 안전성:** 모든 테스트는 `daemon=True`와 timeout으로 무한 대기를 막지만, 스레드가 timeout 안에 종료되지 않으면 다른 테스트에 영향을 줄 수 있다. 테스트 끝에 남은 스레드를 정리(sentinel/shutdown으로 깨움)해야 한다.
+3. **정리 단계:** 측정 뒤 남은 소비자는 sentinel이나 `shutdown(immediate=True)`로 깨워 0.5초까지 기다린다. 처리 함수 안에서 멈춘 소비자는 깨울 수 없으므로 daemon 스레드로 남는다.
+4. **`all_tasks_done` 사용:** `_join_within()`은 문서에 별도로 설명되지 않은 `Queue.all_tasks_done` 조건 변수를 쓴다. CPython 3.12.16, 3.13.5, 3.14.10에서 동작을 확인했다.
 
 ## 정리
 
@@ -174,7 +175,7 @@ q.task_done()  # ValueError: task_done() called too many times
 4. **try/finally로 task_done을 보장하면 한 항목 실패가 join을 막지 않는다.** handler가 예외를 던져도 `task_done()`이 호출되어 `join()`이 완료되고, 실패 항목을 (item, 예외 타입, 메시지) 형식으로 수집한다.
 5. **task_done 누락은 join을 막는다.** `get()` 뒤 `task_done()`을 호출하지 않으면 `join()`이 끝나지 않고, `unfinished_tasks`가 0이 아니다.
 6. **task_done 초과는 ValueError를 낸다.** 빈 큐에 `task_done()`을 호출하거나 같은 항목에 두 번 호출하면 `ValueError: task_done() called too many times`가 난다.
-7. **테스트는 절대 무한 대기하지 않는다.** 모든 스레드는 `daemon=True`, `join(timeout=...)`, `Event.wait(timeout)`으로만 기다린다. "멈춤"은 timeout 뒤 `is_alive()` 또는 미완료로 단언한다.
+7. **어떤 경우에도 wait 근처에서 돌아온다.** `q.join()` 대신 마감 있는 `_join_within()`을 써서, task_done이 빠져도 함수는 `join_completed=False`로 돌아온다. 테스트의 스레드는 모두 `daemon=True`, `join(timeout=...)`, `Event.wait(timeout)`으로만 기다린다.
 8. **입력을 검증한다.** `consumers < 1`, `wait <= 0`, `items에 None 포함`을 `ValueError`로 거절한다.
 9. **원본 items를 변경하지 않는다.** 처리 항목은 정렬해서 결과에 담고, 원본 목록은 그대로 둔다.
 10. **버전별 동작을 테스트로 고정한다.** 3.13+ `shutdown()` 동작(get/put ShutDown, immediate=True 항목 버림, 블록된 get 깨어남)과 3.12 대체 전략을 테스트한다.

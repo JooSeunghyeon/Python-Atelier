@@ -16,7 +16,7 @@ python3 src/cached_property_probe.py
 python3 -W error -m unittest discover -s tests -v
 ```
 
-CPython 3.12.3에서 테스트 28개가 경고 없이 통과했다.
+CPython 3.12.16, 3.13.5, 3.14.10에서 테스트 29개가 경고 없이 통과했다. 동시 첫 접근 A 테스트는 Python 3.12 이상을 전제로 한다. 3.11 이하의 `cached_property`는 문서화되지 않은 내부 잠금으로 첫 계산을 직렬화했고, 3.12에서 이 잠금이 제거됐다. 그래서 3.11 이하에서는 이 테스트를 건너뛴다.
 
 ## 파일
 
@@ -27,7 +27,7 @@ CPython 3.12.3에서 테스트 28개가 경고 없이 통과했다.
   - D: `StrategyDLockingDescriptor` (잠금 디스크립터), `LockingCachedDescriptor`, `StrategyDWithBarrier`
   - 시나리오 함수: `run_cache_hit_scenario`, `run_stale_after_change_scenario`, `run_del_invalidation_scenario`, `run_exception_not_cached_scenario`, `run_slots_scenario`, `run_concurrent_first_access_scenario`
 - `src/cached_property_probe.py`: 같은 시나리오를 A~D에 적용해 표로 출력하는 `compare_strategies()`와 데모
-- `tests/test_cached_property_invalidation.py`: 캐시 적중, stale, del 무효화, 예외 미저장, slots, 동시 첫 접근, 경계, 시나리오 함수 실행, 스레드 누수 확인
+- `tests/test_cached_property_invalidation.py`: 캐시 적중, stale, del 무효화, 예외 미저장, slots, 동시 첫 접근(D가 `LockingCachedDescriptor`를 쓰는지 포함), 경계, 시나리오 함수 실행, 스레드 누수 확인
 
 ## 시나리오별 기대 결과
 
@@ -134,7 +134,7 @@ obj.doubled  # 14, 캐시 O
 
 ### 6. 동시 첫 접근
 
-`threading.Barrier(2)`로 두 스레드가 계산에 동시 진입하게 한다.
+A는 계산 함수 안에서 `threading.Barrier(2)`를 기다려 두 스레드가 함께 계산에 들어간 것을 고정한다. D는 두 스레드가 `access_after_barrier()`에서 Barrier를 함께 통과한 직후 같은 `LockingCachedDescriptor`에 접근한다. 계산은 `compute_delay`(기본 0.05초)만큼 머물러 두 번째 스레드가 잠금 앞에 도착할 시간을 준다.
 
 | 전략 | 계산 횟수 | 두 반환값 동일 |
 |---|---|---|
@@ -143,21 +143,22 @@ obj.doubled  # 14, 캐시 O
 
 **A:** Barrier 뒤 각 스레드가 계산을 실행해 계산 횟수는 2회고, 반환값은 `n * 2 + 계산_순서`이므로 서로 다르다.
 
-**D:** double-checked locking으로 첫 스레드만 계산하고, 두 번째 스레드는 lock 안에서 캐시를 확인해 첫 스레드의 결과를 가져온다. 계산 횟수는 1회, 반환값은 동일하다.
+**D:** double-checked locking으로 첫 스레드만 계산하고, 두 번째 스레드는 lock 안에서 캐시를 확인해 첫 스레드의 결과를 가져온다. 계산 횟수는 1회, 반환값은 동일하다. `StrategyDWithBarrier.doubled`는 `StrategyDLockingDescriptor`와 같은 `LockingCachedDescriptor`이므로 이 테스트가 실제 디스크립터의 잠금을 검증한다. 잠금을 지운 변형과 잠금 안의 재확인을 지운 변형은 각각 계산 2회로 테스트가 실패했다(각 15회 반복). Barrier는 접근 직전에만 쓰므로 캐시된 뒤 단독 접근은 기다리지 않고 20을 돌려준다.
 
 ```python
 # A의 동시 첫 접근
 barrier = threading.Barrier(2)
 obj = StrategyAWithBarrier(10, barrier)
-t1.start()  # barrier.wait() → 계산 1회 → n * 2 + 1 = 21
-t2.start()  # barrier.wait() → 계산 2회 → n * 2 + 2 = 22
-# 계산 횟수: 2, 반환값: [21, 22]
+t1.start()  # 계산 안에서 barrier.wait() → 계산 → n * 2 + 순서
+t2.start()  # 계산 안에서 barrier.wait() → 계산 → n * 2 + 순서
+# 계산 횟수: 2, 반환값: 21과 22 (도착 순서에 따라 리스트 순서가 바뀔 수 있다)
 
 # D의 동시 첫 접근
 barrier = threading.Barrier(2)
 obj = StrategyDWithBarrier(10, barrier)
+# 두 스레드 모두 obj.access_after_barrier()를 호출한다.
 t1.start()  # barrier.wait() → lock 획득 → 계산 1회 → 20
-t2.start()  # barrier.wait() → lock 대기 → 캐시 확인 → 20
+t2.start()  # barrier.wait() → lock 대기 → 재확인한 캐시 → 20
 # 계산 횟수: 1, 반환값: [20, 20]
 ```
 

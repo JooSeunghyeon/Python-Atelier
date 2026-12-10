@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from cached_property_designs import (
+    LockingCachedDescriptor,
     StrategyACachedProperty,
     StrategyAWithBarrier,
     StrategyAWithException,
@@ -219,6 +220,7 @@ class TestSlots(unittest.TestCase):
 class TestConcurrentFirstAccess(unittest.TestCase):
     """동시 첫 접근 동작을 고정한다."""
     
+    @unittest.skipIf(sys.version_info < (3, 12), "3.11 이하 cached_property는 내부 잠금으로 첫 계산을 직렬화한다")
     def test_strategy_a_computes_twice(self):
         """A는 동시 첫 접근 시 계산이 2회 실행된다."""
         barrier = threading.Barrier(2)
@@ -248,7 +250,7 @@ class TestConcurrentFirstAccess(unittest.TestCase):
         results = []
         
         def accessor():
-            results.append(obj.doubled)
+            results.append(obj.access_after_barrier())
         
         t1 = threading.Thread(target=accessor, daemon=True)
         t2 = threading.Thread(target=accessor, daemon=True)
@@ -263,6 +265,14 @@ class TestConcurrentFirstAccess(unittest.TestCase):
         self.assertEqual(len(results), 2)
         self.assertEqual(results[0], results[1])
         self.assertEqual(results[0], 20)
+        # 캐시된 뒤의 접근은 Barrier 없이 바로 캐시를 돌려준다.
+        self.assertEqual(obj.doubled, 20)
+        self.assertEqual(obj.get_compute_count(), 1)
+
+    def test_strategy_d_uses_locking_descriptor(self):
+        """동시 접근 검증 대상은 StrategyDLockingDescriptor와 같은 디스크립터 클래스다."""
+        self.assertIsInstance(StrategyDWithBarrier.__dict__["doubled"], LockingCachedDescriptor)
+        self.assertIsInstance(StrategyDLockingDescriptor.__dict__["doubled"], LockingCachedDescriptor)
 
 
 class TestBoundary(unittest.TestCase):
@@ -361,13 +371,12 @@ class TestThreadCleanup(unittest.TestCase):
         for _ in range(3):
             barrier = threading.Barrier(2)
             obj_a = StrategyAWithBarrier(10, barrier)
-            obj_d = StrategyDWithBarrier(10, barrier)
             
             def access_a():
                 _ = obj_a.doubled
             
             def access_d():
-                _ = obj_d.doubled
+                _ = obj_d.access_after_barrier()
             
             t1 = threading.Thread(target=access_a, daemon=True)
             t2 = threading.Thread(target=access_a, daemon=True)

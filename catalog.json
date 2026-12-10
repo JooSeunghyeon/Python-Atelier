@@ -57,6 +57,6 @@
   },
   {
     "folder": "cached-property-stale-invalidation-race-design",
-    "summary": "functools.cached_property 캐시 무효화와 동시 접근 설계를 비교한다. cached_property 그대로(캐시 적중, 원본 변경 후 stale, 예외 미저장, slots 제약, 동시 첫 접근 중복 계산), property(매번 계산, stale 없음), setter 무효화(setter를 거치면 캐시 삭제, setter 우회 시 stale), 잠금 디스크립터(double-checked locking으로 동시 첫 접근 계산 1회, 디스크립터 클래스 잠금이 인스턴스 간 직렬화) 4가지 설계를 다루며, 테스트 28개로 조용한 실패(stale, setter 우회, 동시 첫 접근 중복 계산), 예외 미저장, slots, del 무효화, 경계(캐시 삭제 대상 없을 때 조용히 통과, 여러 번 del), 스레드 누수 확인, Barrier 기반 동시성 재현을 고정한다."
+    "summary": "functools.cached_property 캐시 무효화와 동시 접근 설계를 비교한다. cached_property 그대로(캐시 적중, 원본 변경 후 stale, 예외 미저장, slots 제약, 동시 첫 접근 중복 계산), property(매번 계산, stale 없음), setter 무효화(setter를 거치면 캐시 삭제, setter 우회 시 stale), 잠금 디스크립터(double-checked locking으로 동시 첫 접근 계산 1회, 디스크립터 클래스 잠금이 인스턴스 간 직렬화) 4가지 설계를 다루며, 테스트 29개로 조용한 실패(stale, setter 우회, 동시 첫 접근 중복 계산), 예외 미저장, slots, del 무효화, 경계(캐시 삭제 대상 없을 때 조용히 통과, 여러 번 del), 스레드 누수 확인, Barrier 기반 동시성 재현을 고정한다."
   }
 ]

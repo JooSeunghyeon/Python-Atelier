@@ -9,6 +9,7 @@ D) 잠금 디스크립터: double-checked locking으로 동시 첫 접근에서 
 
 import functools
 import threading
+import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
@@ -115,7 +116,8 @@ class StrategyAWithBarrier:
     
     @functools.cached_property
     def doubled(self) -> int:
-        self.barrier.wait()
+        # Python 3.12부터 cached_property에는 잠금이 없어 두 스레드가 함께 이 줄에 도착한다.
+        self.barrier.wait(timeout=1.0)
         with self._lock:
             self._compute_count += 1
             count = self._compute_count
@@ -225,37 +227,40 @@ class StrategyDLockingDescriptor:
 
 
 class StrategyDWithBarrier:
-    """D의 동시 첫 접근 버전이다. Barrier로 두 스레드가 계산에 동시 진입하려 하지만 계산은 1회다."""
-    def __init__(self, n: int, barrier: threading.Barrier) -> None:
+    """D의 동시 첫 접근 버전이다.
+
+    doubled는 StrategyDLockingDescriptor와 같은 LockingCachedDescriptor다.
+    두 스레드가 access_after_barrier()에서 Barrier를 함께 통과한 뒤 같은 디스크립터에 접근한다.
+    계산 안에서 compute_delay만큼 머무는 동안 두 번째 스레드는 잠금 앞에서 기다리고,
+    잠금을 얻은 뒤 다시 확인한 캐시 값을 돌려받는다.
+    Barrier는 접근 직전에만 쓰므로 캐시된 뒤의 접근은 Barrier를 기다리지 않는다.
+    """
+    def __init__(self, n: int, barrier: threading.Barrier, compute_delay: float = 0.05) -> None:
         self.n = n
         self.barrier = barrier
+        self.compute_delay = compute_delay
         self._compute_count = 0
         self._count_lock = threading.Lock()
-        self._cached_doubled_sentinel = object()
-        self._cached_doubled = self._cached_doubled_sentinel
-        self._doubled_lock = threading.Lock()
-    
-    @property
+
+    def access_after_barrier(self) -> int:
+        """두 스레드가 Barrier를 함께 통과한 뒤 doubled에 접근한다."""
+        self.barrier.wait(timeout=1.0)
+        return self.doubled
+
+    @LockingCachedDescriptor
     def doubled(self) -> int:
-        """double-checked locking으로 동시 첫 접근 시 계산 1회를 보장한다."""
-        self.barrier.wait()
-        if self._cached_doubled is not self._cached_doubled_sentinel:
-            return self._cached_doubled
-        with self._doubled_lock:
-            if self._cached_doubled is not self._cached_doubled_sentinel:
-                return self._cached_doubled
-            with self._count_lock:
-                self._compute_count += 1
-            result = self.n * 2
-            self._cached_doubled = result
-            return result
-    
+        """n의 2배를 계산한다. 잠금 안에서 한 스레드만 들어온다."""
+        with self._count_lock:
+            self._compute_count += 1
+        time.sleep(self.compute_delay)
+        return self.n * 2
+
     def get_compute_count(self) -> int:
         with self._count_lock:
             return self._compute_count
-    
+
     def has_cached_value(self) -> bool:
-        return self._cached_doubled is not self._cached_doubled_sentinel
+        return hasattr(self, "_cached_doubled")
 
 
 def run_cache_hit_scenario(strategy: str) -> CachedPropertyResult:
@@ -375,7 +380,10 @@ def run_concurrent_first_access_scenario(strategy: str) -> CachedPropertyResult:
     results = []
     
     def accessor():
-        results.append(obj.doubled)
+        if strategy == "A":
+            results.append(obj.doubled)
+        else:
+            results.append(obj.access_after_barrier())
     
     t1 = threading.Thread(target=accessor, daemon=True)
     t2 = threading.Thread(target=accessor, daemon=True)

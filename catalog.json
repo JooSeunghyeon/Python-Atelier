@@ -54,5 +54,9 @@
   {
     "folder": "queue-shutdown-sentinel-task-done-design",
     "summary": "queue.Queue 종료 신호와 task_done 설계를 비교한다. 단일 sentinel(None 1개, 소비자 N-1개 멈춤), 소비자별 sentinel(소비자 수만큼 None, 모두 종료), Queue.shutdown()(Python 3.13+, 3.12는 B로 대체하는 버전 분기), try/finally task_done 보장(handler 예외가 join을 막지 않고 실패 항목 수집) 4가지 설계를 다루며, 테스트 30개로 조용한 실패(단일 sentinel에서 살아 남은 소비자), task_done 누락·초과(join 미완료, ValueError), 버전 분기(3.13+ shutdown 동작, 3.12 대체 전략), 경계(빈 작업, 소비자 1개, 입력 검증), 테스트 무한 대기 방지(daemon=True, timeout, is_alive 판정)를 고정한다."
+  },
+  {
+    "folder": "cached-property-stale-invalidation-race-design",
+    "summary": "functools.cached_property 캐시 무효화와 동시 접근 설계를 비교한다. cached_property 그대로(캐시 적중, 원본 변경 후 stale, 예외 미저장, slots 제약, 동시 첫 접근 중복 계산), property(매번 계산, stale 없음), setter 무효화(setter를 거치면 캐시 삭제, setter 우회 시 stale), 잠금 디스크립터(double-checked locking으로 동시 첫 접근 계산 1회, 디스크립터 클래스 잠금이 인스턴스 간 직렬화) 4가지 설계를 다루며, 테스트 29개로 조용한 실패(stale, setter 우회, 동시 첫 접근 중복 계산), 예외 미저장, slots, del 무효화, 경계(캐시 삭제 대상 없을 때 조용히 통과, 여러 번 del), 스레드 누수 확인, Barrier 기반 동시성 재현을 고정한다."
   }
 ]

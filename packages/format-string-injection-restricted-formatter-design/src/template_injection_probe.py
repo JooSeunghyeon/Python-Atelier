@@ -109,6 +109,30 @@ def build_probe_cases() -> List[Dict[str, Any]]:
             },
         },
         {
+            "name": "newline_fill_width",
+            "secret": SECRET_TOKEN,
+            "runners": {
+                "A": lambda: render_with_format("{n:\n>1000000}", n="x"),
+                "B": lambda: render_with_format_map(
+                    "{n:\n>1000000}", {"n": "x"}
+                ),
+                "C": lambda: render_with_template("$n", {"n": "x"}),
+                "D": lambda: render_restricted("{n:\n>1000000}", {"n": "x"}),
+            },
+        },
+        {
+            "name": "huge_precision",
+            "secret": SECRET_TOKEN,
+            "runners": {
+                "A": lambda: render_with_format("{n:.1000000f}", n=1.5),
+                "B": lambda: render_with_format_map(
+                    "{n:.1000000f}", {"n": 1.5}
+                ),
+                "C": lambda: render_with_template("$n", {"n": 1.5}),
+                "D": lambda: render_restricted("{n:.1000000f}", {"n": 1.5}),
+            },
+        },
+        {
             "name": "nested_width",
             "secret": SECRET_TOKEN,
             "runners": {
@@ -152,6 +176,16 @@ def build_probe_cases() -> List[Dict[str, Any]]:
                 "D": lambda: render_restricted("{user_name}", {"user_name": "kim"}),
             },
         },
+        {
+            "name": "object_value",
+            "secret": SECRET_TOKEN,
+            "runners": {
+                "A": lambda: render_with_format("{u}", u=user),
+                "B": lambda: render_with_format_map("{u}", {"u": user}),
+                "C": lambda: render_with_template("$u", {"u": user}),
+                "D": lambda: render_restricted("{u}", {"u": user}),
+            },
+        },
     ]
 
 
@@ -188,20 +222,20 @@ def secret_exposure_by_strategy(rows: List[Dict[str, Any]]) -> Dict[str, bool]:
 
 def print_probe_table(rows: List[Dict[str, Any]]) -> None:
     """비교 표를 출력한다."""
-    print("=" * 110)
+    print("=" * 118)
     print(
-        f"{'case':<22} {'S':<3} {'ok':<4} {'secret':<7} "
+        f"{'case':<24} {'S':<3} {'ok':<4} {'secret':<7} "
         f"{'exception':<18} {'output'}"
     )
-    print("=" * 110)
+    print("=" * 118)
     for row in rows:
         ok = "Y" if row["success"] else "N"
         secret = "Y" if row["secret_exposed"] else "N"
         print(
-            f"{row['case']:<22} {row['strategy']:<3} {ok:<4} {secret:<7} "
+            f"{row['case']:<24} {row['strategy']:<3} {ok:<4} {secret:<7} "
             f"{row['exception_type']:<18} {row['output']}"
         )
-    print("=" * 110)
+    print("=" * 118)
     exposure = secret_exposure_by_strategy(rows)
     print(
         "secret exposure (global_secret_attr): "

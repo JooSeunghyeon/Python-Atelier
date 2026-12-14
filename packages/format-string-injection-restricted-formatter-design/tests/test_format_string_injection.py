@@ -188,6 +188,70 @@ class TestStrategyDRestricted(unittest.TestCase):
             render_restricted("{count:>3}", {"count": 7}),
             "  7",
         )
+        self.assertEqual(
+            render_restricted("{ratio:.2f}", {"ratio": 1.5}),
+            "1.50",
+        )
+        self.assertEqual(
+            render_restricted("{n:_}", {"n": 1234}),
+            "1_234",
+        )
+        actual_zero_width = render_restricted("{n:>064}", {"n": "x"}, max_width=64)
+        self.assertEqual(len(actual_zero_width), 64)
+        self.assertTrue(actual_zero_width.endswith("x"))
+        self.assertEqual(actual_zero_width.count("0"), 63)
+
+    def test_newline_fill_huge_width_rejected(self) -> None:
+        with self.assertRaises(TemplateRejected) as ctx:
+            render_restricted("{n:\n>1000000}", {"n": "x"}, max_width=64)
+        self.assertIn("exceeds max_width", str(ctx.exception))
+
+    def test_tab_fill_huge_width_rejected(self) -> None:
+        with self.assertRaises(TemplateRejected) as ctx:
+            render_restricted("{n:\t>1000000}", {"n": "x"}, max_width=64)
+        self.assertIn("exceeds max_width", str(ctx.exception))
+
+    def test_arbitrary_fill_huge_width_rejected(self) -> None:
+        with self.assertRaises(TemplateRejected) as ctx:
+            render_restricted("{n:*>1000000}", {"n": "x"}, max_width=64)
+        self.assertIn("exceeds max_width", str(ctx.exception))
+
+    def test_huge_precision_float_rejected(self) -> None:
+        with self.assertRaises(TemplateRejected) as ctx_f:
+            render_restricted("{n:.1000000f}", {"n": 1.5})
+        self.assertIn("exceeds max_precision", str(ctx_f.exception))
+        with self.assertRaises(TemplateRejected) as ctx_e:
+            render_restricted("{n:.100000e}", {"n": 1.5})
+        self.assertIn("exceeds max_precision", str(ctx_e.exception))
+
+    def test_huge_precision_string_rejected(self) -> None:
+        with self.assertRaises(TemplateRejected) as ctx:
+            render_restricted("{n:.1000000}", {"n": "x"})
+        self.assertIn("exceeds max_precision", str(ctx.exception))
+
+    def test_precision_boundary_exact_allowed(self) -> None:
+        actual = render_restricted(
+            "{n:.20f}", {"n": 1.5}, max_precision=20
+        )
+        self.assertEqual(actual, "1.50000000000000000000")
+
+    def test_precision_boundary_plus_one_rejected(self) -> None:
+        with self.assertRaises(TemplateRejected) as ctx:
+            render_restricted("{n:.21f}", {"n": 1.5}, max_precision=20)
+        self.assertIn("exceeds max_precision", str(ctx.exception))
+
+    def test_unknown_format_spec_rejected(self) -> None:
+        # `>>5`는 fill='>' align='>'라 표준 문법에 맞아 허용된다.
+        self.assertEqual(
+            render_restricted("{n:>>5}", {"n": "x"}),
+            ">>>>x",
+        )
+        with self.assertRaises(TemplateRejected) as ctx_q:
+            render_restricted("{n:5q}", {"n": "x"})
+        self.assertIn("unknown format_spec", str(ctx_q.exception))
+        with self.assertRaises(TemplateRejected) as ctx_bad:
+            render_restricted("{n:hello}", {"n": "x"})
+        self.assertIn("unknown format_spec", str(ctx_bad.exception))
 
     def test_literal_braces(self) -> None:
         actual = render_restricted("use {{ and }} around {name}", {"name": "x"})

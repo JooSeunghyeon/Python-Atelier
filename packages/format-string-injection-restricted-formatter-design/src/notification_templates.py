@@ -3,7 +3,7 @@
 A) str.format 그대로: 필드 이름 속성·인덱스 탐색으로 모듈 전역 비밀 노출
 B) format_map + 누락 키 보존: 누락 키는 남지만 속성 탐색은 막지 못함
 C) string.Template: 점 경로 거절, 속성 탐색 없음(객체 str() 노출은 가능)
-D) RestrictedFormatter: 식별자 키·원시값·변환·너비 제한으로 탐색·폭주 거절
+D) RestrictedFormatter: 식별자 키·원시값·변환·너비·정밀도 제한으로 탐색·폭주 거절
 """
 
 from __future__ import annotations
@@ -42,15 +42,24 @@ class MissingKeyDict(dict):
 
 _ALLOWED_VALUE_TYPES = (str, int, float)
 _DEFAULT_MAX_WIDTH = 64
-_WIDTH_IN_SPEC = re.compile(
+_DEFAULT_MAX_PRECISION = 20
+# fail-closed: 표준 format_spec 전체만 허용. DOTALL이 있어야 fill에 개행도 파싱된다.
+_FORMAT_SPEC = re.compile(
     r"^(?:"
-    r"(?:.(?=[<>=^]))?[<>=^]"  # fill+align 또는 align
+    r"(?P<fill>.)(?P<align>[<>=^])"
+    r"|"
+    r"(?P<align_only>[<>=^])"
     r")?"
-    r"[+\- ]?"
-    r"z?"
-    r"#?"
-    r"0?"
-    r"(?P<width>\d+)"
+    r"(?P<sign>[+\- ])?"
+    r"(?P<z>z)?"
+    r"(?P<alt>#)?"
+    r"(?P<zero>0)?"
+    r"(?P<width>\d+)?"
+    r"(?P<grouping>[,_])?"
+    r"(?:\.(?P<precision>\d+))?"
+    r"(?P<type>[bcdeEfFgGnosxX%])?"
+    r"$",
+    re.DOTALL,
 )
 
 
@@ -78,17 +87,19 @@ def render_with_template(
 
 
 class RestrictedFormatter(string.Formatter):
-    """식별자 키만 허용하고 속성·인덱스·위험 변환·과대 너비를 거절한다."""
+    """식별자 키만 허용하고 속성·인덱스·위험 변환·과대 너비·정밀도를 거절한다."""
 
     def __init__(
         self,
         allowed_keys: set[str],
         *,
         max_width: int = _DEFAULT_MAX_WIDTH,
+        max_precision: int = _DEFAULT_MAX_PRECISION,
     ) -> None:
         super().__init__()
         self.allowed_keys = allowed_keys
         self.max_width = max_width
+        self.max_precision = max_precision
 
     def get_field(self, field_name: str, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> tuple[Any, str]:
         if field_name is None or field_name == "":
@@ -129,7 +140,7 @@ class RestrictedFormatter(string.Formatter):
         return super().vformat(format_string, args, kwargs)
 
     def format_field(self, value: Any, format_spec: str) -> str:
-        self._reject_excessive_width(format_spec)
+        self._reject_invalid_or_excessive_format_spec(format_spec)
         return format(value, format_spec)
 
     def _reject_parsed_fields(self, format_string: str) -> None:
@@ -141,17 +152,27 @@ class RestrictedFormatter(string.Formatter):
                     f"nested format_spec rejected: {format_spec!r}"
                 )
 
-    def _reject_excessive_width(self, format_spec: str) -> None:
+    def _reject_invalid_or_excessive_format_spec(self, format_spec: str) -> None:
         if not format_spec:
             return
-        match = _WIDTH_IN_SPEC.match(format_spec)
+        match = _FORMAT_SPEC.fullmatch(format_spec)
         if match is None:
-            return
-        width = int(match.group("width"))
-        if width > self.max_width:
-            raise TemplateRejected(
-                f"format width {width} exceeds max_width {self.max_width}"
-            )
+            raise TemplateRejected(f"unknown format_spec rejected: {format_spec!r}")
+        width_text = match.group("width")
+        if width_text is not None:
+            width = int(width_text)
+            if width > self.max_width:
+                raise TemplateRejected(
+                    f"format width {width} exceeds max_width {self.max_width}"
+                )
+        precision_text = match.group("precision")
+        if precision_text is not None:
+            precision = int(precision_text)
+            if precision > self.max_precision:
+                raise TemplateRejected(
+                    f"format precision {precision} exceeds max_precision "
+                    f"{self.max_precision}"
+                )
 
 
 def _validate_primitive_values(values: Mapping[str, Any]) -> None:
@@ -168,10 +189,15 @@ def render_restricted(
     values: Mapping[str, Any],
     *,
     max_width: int = _DEFAULT_MAX_WIDTH,
+    max_precision: int = _DEFAULT_MAX_PRECISION,
 ) -> str:
     """D) RestrictedFormatter로 렌더한다. 값은 str/int/float만 허용한다."""
     _validate_primitive_values(values)
-    formatter = RestrictedFormatter(set(values.keys()), max_width=max_width)
+    formatter = RestrictedFormatter(
+        set(values.keys()),
+        max_width=max_width,
+        max_precision=max_precision,
+    )
     return formatter.format(template, **dict(values))
 
 

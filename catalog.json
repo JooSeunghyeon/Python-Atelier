@@ -62,5 +62,9 @@
   {
     "folder": "format-string-injection-restricted-formatter-design",
     "summary": "신뢰할 수 없는 알림 템플릿에 str.format을 쓰면 필드 이름 속성·인덱스 탐색으로 모듈 전역 비밀이 노출되는 지점을 고정하고, format_map 누락 키 보존·string.Template·식별자·원시값·변환·너비를 제한하는 RestrictedFormatter 설계를 비교한다."
+  },
+  {
+    "folder": "sqlite3-transaction-foreign-keys-immediate-design",
+    "summary": "sqlite3 원장에서 PRAGMA foreign_keys 기본 OFF로 고아 INSERT·CASCADE 무시가 조용히 통과하는 지점과 with conn가 연결을 닫지 않는 점, DEFERRED read-then-write 잠금 승격이 busy_timeout 없이 즉시 database is locked를 내는 점을 고정한다. Naive(기본 connect+with conn+DEFERRED), ForeignKeyClosing(foreign_keys=ON+closing, 여전히 DEFERRED), StrictImmediate(foreign_keys+busy_timeout+WAL+closing+BEGIN IMMEDIATE) 3가지 설계를 비교하고, 테스트 22개로 IntegrityError·CASCADE·연결 종료·IMMEDIATE 직렬화(잔액 정확)·중간 예외 롤백·입력 검증·:memory:를 확인한다."
   }
 ]

@@ -66,5 +66,9 @@
   {
     "folder": "sqlite3-transaction-foreign-keys-immediate-design",
     "summary": "sqlite3 원장에서 PRAGMA foreign_keys 기본 OFF로 고아 INSERT·CASCADE 무시가 조용히 통과하는 지점과 with conn가 연결을 닫지 않는 점, DEFERRED read-then-write 잠금 승격이 busy_timeout 없이 즉시 database is locked를 내는 점을 고정한다. Naive(기본 connect+with conn+DEFERRED), ForeignKeyClosing(foreign_keys=ON+closing, 여전히 DEFERRED), StrictImmediate(foreign_keys+busy_timeout+WAL+closing+BEGIN IMMEDIATE) 3가지 설계를 비교하고, 테스트 22개로 IntegrityError·CASCADE·연결 종료·IMMEDIATE 직렬화(잔액 정확)·중간 예외 롤백·입력 검증·:memory:를 확인한다."
+  },
+  {
+    "folder": "ast-safe-expression-evaluator-design",
+    "summary": "eval(expr, {\"__builtins__\": {}}, env)가 안전 sandbox가 아닌 지점을 고정한다. 빈 builtins여도 ().__class__.__base__.__subclasses__()로 로드된 클래스를 노출하고, 큰 거듭제곱·시프트·시퀀스 반복과 True+True==2를 막지 못한다. ast.literal_eval은 변수·비즈니스 규칙을 ValueError로 거절하고 dict 중복 키를 조용히 덮어쓴다. Attribute/Call만 막는 무경계 AST 평가기도 자원 폭주와 bool-as-int를 허용한다. BoundedSafeExpressionEvaluator는 허용 노드 사전 검증·EvaluatorLimits·중복 키 거절·bool 산술/숫자비교 거절·단락 and/or/IfExp·연쇄 비교를 제공하며, 테스트 24개로 세 설계를 비교한다."
   }
 ]

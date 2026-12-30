@@ -74,5 +74,9 @@
   {
     "folder": "urllib-query-parsing-serialization-design",
     "summary": "urllib.parse 쿼리 파싱·직렬화 기본값이 빈 값·키-only·기형 토큰을 조용히 버리고, parse_qs first-wins와 dict(parse_qsl) last-wins가 HPP에서 어긋나며, errors='replace'·'+'→공백·doseq=False 리스트 문자열화를 내는 지점을 고정한다. StrictStdlib(keep_blank_values/strict_parsing/errors='strict'/max_num_fields + doseq=True)와 SchemaBound(FieldRule·DuplicatePolicy·BlankPolicy·PlusPolicy·QueryLimits·엄격 퍼센트/UTF-8·QueryParseError) 3가지 설계를 비교하고, 테스트 30개로 조용한 실패·남은 한계·라운드트립을 확인한다."
+  },
+  {
+    "folder": "reservoir-sampling-stream-design",
+    "summary": "길이를 모르는 한 패스 스트림에서 k개 대표 레코드를 고를 때 PrefixSampler(앞 k개만, 뒤쪽 부재), FixedProbabilitySampler(고정 확률 교체로 뒤쪽 과대 표집), MaterializedSampler(list 후 random.sample, 제너레이터 직접 호출 TypeError·메모리 n 비례), ReservoirSampler Algorithm R(권장, O(k) 메모리·증분 add), RandomPrioritySampler(난수 키+heapq) 5가지 설계를 비교한다. 테스트 31개로 검증 순서·k==0 미소비·편향 빈도·메모리 피크·전역 random 비변경을 고정한다."
   }
 ]
